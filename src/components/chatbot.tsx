@@ -1,29 +1,28 @@
 import { useState } from "react";
-import { sendMessage } from "../lib/chat_Message";
 import { searchDocs } from "../lib/search_docs";
 
-export type msgBoxProp = {
-  message: string;
-  sender: string;
+type Message = {
+  role: "user" | "assistant";
+  content: string;
 };
 
-function MessageBox({ message, sender }: msgBoxProp) {
+function MessageBox({ role, content }: Message) {
   return (
     <div>
-      <strong>{sender}</strong>
-      <p>{message}</p>
+      <strong>{role}</strong>
+      <p>{content}</p>
     </div>
   );
 }
 
 export function ChatBot() {
   const [input, setInput] = useState<string>("");
-  const [messages, setMessages] = useState<msgBoxProp[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
 
   return (
     <div>
       {messages.map((msg, i) => (
-        <MessageBox key={i} message={msg.message} sender={msg.sender} />
+        <MessageBox key={i} role={msg.role} content={msg.content} />
       ))}
       <input
         value={input}
@@ -31,23 +30,37 @@ export function ChatBot() {
         placeholder="Write a message..."
       />
       <button
+        type="button"
         onClick={async () => {
-          const updated_messages = [
+          const updated_messages: Message[] = [
             ...messages,
-            { message: input, sender: "user" },
+            { role: "user", content: input },
           ];
           setMessages(updated_messages);
           setInput("");
 
           const context = await searchDocs({ data: input });
 
-          const response = await sendMessage({
-            data: { messages: updated_messages, context },
+          const response = await fetch("http://localhost:3000/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ messages: updated_messages, context }),
           });
-          setMessages([
-            ...updated_messages,
-            { message: response, sender: "assistant" },
-          ]);
+
+          if (!response.body) return;
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let assistantMessage = "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            assistantMessage += decoder.decode(value);
+            setMessages([
+              ...updated_messages,
+              { role: "assistant", content: assistantMessage },
+            ]);
+          }
         }}
       >
         send
